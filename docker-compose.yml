@@ -1,0 +1,12 @@
+
+services:
+  inventory-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: inventory-reservation-system
+    ports:
+      - "5001:5000"
+    env_file:
+      - ./backend/.env
+    restart: unless-stopped
