@@ -29,6 +29,19 @@ app.use("/api/auth", authRoutes);
 app.use("/api/product", productRoutes);
 app.use("/api/reservations", reservationRoutes);
 
+app.get("/api/health", (req, res) => {
+    res.status(200).json({
+        message: "Inventory Reservation System API is running"
+    });
+});
+
+app.get("/", (req, res) => {
+    res.status(200).json({
+        message: "Inventory Reservation System API is running"
+    });
+});
+
+
 app.use(express.static(frontendPath));
 
 app.get(/.*/, (req, res) => {
