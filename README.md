@@ -31,6 +31,7 @@ A full-stack inventory reservation system that allows customers to browse produc
 - Idempotency key support to handle repeated reservation requests.
 - Automatically restores reserved stock when a reservation is cancelled or expires.
 - Prevents inventory adjustments from reducing total stock below already reserved stock.
+- Prevents duplicate stock restoration when cancellation and expiry processing occur concurrently.
 
 ## Tech Stack
 
@@ -89,7 +90,12 @@ In production, Express serves the built frontend application as well as the API.
 - `createdAt`
 - `updatedAt`
 
-A unique compound index on `userId` and `idempotencyKey` prevents duplicate reservation records for the same customer and idempotency key.
+### Database Indexes
+
+The following indexes support reservation lookup and processing:
+
+- Unique compound index on `userId` and `idempotencyKey` to prevent duplicate reservation records for the same customer and idempotency key.
+- Compound index on `status` and `expiresAt` to support efficient retrieval of expired pending reservations.
 
 ## Reservation Lifecycle
 
@@ -100,6 +106,7 @@ A unique compound index on `userId` and `idempotencyKey` prevents duplicate rese
 5. A customer can cancel a pending reservation before it expires.
 6. If the reservation is cancelled, its reserved stock is released.
 7. If it is not cancelled within 10 minutes, the expiry worker marks it as `EXPIRED` and releases its reserved stock.
+8. Only pending reservations can be cancelled or expired. Once a reservation reaches a terminal status, its stock cannot be restored again through another cancellation or expiry operation.
 
 ## Concurrency and Data Consistency
 
@@ -117,14 +124,18 @@ Cancellation and expiry also use transactions. The reservation status is conditi
 
 This prevents cancellation and expiry from both restoring stock for the same reservation.
 
+Inventory adjustments are also protected. The backend only allows an update to `totalStock` when the new value is greater than or equal to the current `reservedStock`. This ensures that existing pending reservations remain valid.
+
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js 24 or compatible version
-- npm
-- MongoDB database (MongoDB Atlas or local MongoDB)
-- Docker and Docker Compose (for containerized setup)
+- Node.js 24 or compatible version.
+- npm.
+- MongoDB Atlas or a local MongoDB instance configured as a replica set.
+- Docker and Docker Compose (for containerized setup).
+
+**Note:** MongoDB transactions require a replica-set deployment. MongoDB Atlas supports transactions.
 
 ### 1. Clone the Repository
 
@@ -151,9 +162,23 @@ TEST_ADMIN_EMAIL=your_test_admin_email
 TEST_ADMIN_PASSWORD=your_test_admin_password
 ```
 
-Configure your MongoDB connection string and JWT secret. The test admin credentials are used by the automated test setup.
+Configure your MongoDB connection string and JWT secret. The test admin credentials are used by the admin seed script and automated test setup.
 
-Start the backend:
+### Create the Initial Admin Account
+
+After configuring the backend environment variables, run:
+
+```bash
+npm run seed:admin
+```
+
+The script creates an initial admin account using `TEST_ADMIN_EMAIL` and `TEST_ADMIN_PASSWORD` from the backend environment file.
+
+If an admin account with that email already exists, the script skips creation to prevent duplicates.
+
+The admin account can then be used to log in and access admin-only features.
+
+### Start the Backend
 
 ```bash
 npm run dev
@@ -165,7 +190,7 @@ The backend runs at:
 
 ### 3. Frontend Setup
 
-Open another terminal:
+Open another terminal from the project root:
 
 ```bash
 cd frontend
@@ -181,10 +206,11 @@ The Vite development server proxies API requests to the backend.
 
 ### 4. Run Tests
 
-Keep the backend running on port 5000, then open another terminal:
+The test setup expects the admin account configured through `TEST_ADMIN_EMAIL` and `TEST_ADMIN_PASSWORD` to exist in the database. Run the admin seed script before executing the tests if the account has not already been created.
+
+From the backend directory, run:
 
 ```bash
-cd backend
 npm test
 ```
 
@@ -277,6 +303,7 @@ The application is deployed on Render.
 The GitHub Actions workflow is triggered when changes are pushed to the `main` branch.
 
 The workflow:
+
 1. Checks out the repository.
 2. Sets up Docker Buildx.
 3. Builds the production Docker image.
@@ -284,6 +311,8 @@ The workflow:
 5. Triggers the Render deployment using a deployment hook.
 
 The workflow uses GitHub Actions secrets for deployment configuration.
+
+The current workflow builds and publishes the Docker image and triggers deployment. Automated tests are run separately using `npm test`.
 
 ## Assignment Questions
 
